@@ -1,12 +1,15 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import dynamic from "next/dynamic";
+import Image from "next/image";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { format } from "date-fns";
 import { toast } from "sonner";
 import {
   CalendarClock,
+  Camera,
+  ImagePlus,
   CheckCircle2,
   CircleAlert,
   Loader2,
@@ -16,6 +19,7 @@ import {
   Radio,
   Scale,
   Truck,
+  X,
 } from "lucide-react";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { RoleGuard } from "@/components/auth/role-guard";
@@ -27,6 +31,7 @@ import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { collectorApi, type CollectorJob, type JobStatus } from "@/api/collector.api";
+import { uploadApi } from "@/api/upload.api";
 import { useTripLocation, type SharingState } from "@/hooks/use-trip-location";
 
 const TripMap = dynamic(() => import("@/components/map/TripMap"), {
@@ -39,13 +44,13 @@ const SHARING: JobStatus[] = ["EN_ROUTE", "COLLECTOR_ARRIVED"];
 const DONE: JobStatus[] = ["COMPLETED", "COLLECTED"];
 
 const STATUS_LABEL: Partial<Record<JobStatus, string>> = {
-  ASSIGNED: "Awaiting schedule",
+  ASSIGNED: "New",
   SCHEDULED: "Scheduled",
   EN_ROUTE: "On the way",
   COLLECTOR_ARRIVED: "Arrived",
   IN_PROGRESS: "Collecting",
-  COMPLETED: "Completed",
-  COLLECTED: "Collected",
+  COMPLETED: "Verified",
+  COLLECTED: "Awaiting verification",
   CANCELLED: "Cancelled",
 };
 
@@ -181,23 +186,19 @@ export default function PickupsPage() {
                 <div className="grid gap-4 md:grid-cols-2 xl:grid-cols-3">
                   {upcoming.map((job) => (
                     <JobCard key={job.id} job={job}>
-                      {job.status === "SCHEDULED" ? (
-                        <Button
-                          className="min-h-11 w-full"
-                          disabled={busy || activeJob != null}
-                          onClick={() => depart.mutate(job.id)}
-                        >
-                          {depart.isPending && depart.variables === job.id ? (
-                            <Loader2 className="mr-2 h-4 w-4 animate-spin" />
-                          ) : (
-                            <Truck className="mr-2 h-4 w-4" />
-                          )}
-                          Start trip
-                        </Button>
-                      ) : (
-                        <p className="rounded-md bg-muted/60 py-2.5 text-center text-sm text-muted-foreground">Waiting for the admin to schedule</p>
-                      )}
-                      {job.status === "SCHEDULED" && activeJob && (
+                      <Button
+                        className="min-h-11 w-full"
+                        disabled={busy || activeJob != null}
+                        onClick={() => depart.mutate(job.id)}
+                      >
+                        {depart.isPending && depart.variables === job.id ? (
+                          <Loader2 className="mr-2 h-4 w-4 animate-spin" />
+                        ) : (
+                          <Truck className="mr-2 h-4 w-4" />
+                        )}
+                        Start trip
+                      </Button>
+                      {activeJob && (
                         <p className="mt-2 text-center text-xs text-muted-foreground">Finish your current trip first</p>
                       )}
                     </JobCard>
@@ -209,7 +210,7 @@ export default function PickupsPage() {
             {done.length > 0 && (
               <section aria-labelledby="done-heading" className="space-y-4">
                 <h2 id="done-heading" className="text-lg font-semibold">
-                  Recently completed
+                  Recently collected
                 </h2>
                 <ul className="divide-y rounded-xl border bg-card">
                   {done.map((job) => (
@@ -229,7 +230,7 @@ export default function PickupsPage() {
           </>
         )}
 
-        <CompleteDialog
+        <CollectedDialog
           job={completing}
           onClose={() => setCompleting(null)}
           onDone={() => {
@@ -246,7 +247,7 @@ function JobCard({ job, children }: { job: CollectorJob; children: React.ReactNo
   return (
     <article className="flex h-full flex-col rounded-xl border bg-card p-5">
       <div className="mb-3 flex items-start justify-between gap-2">
-        <Badge variant={job.status === "SCHEDULED" ? "default" : "outline"}>{STATUS_LABEL[job.status] ?? job.status}</Badge>
+        <Badge variant="default">{STATUS_LABEL[job.status] ?? job.status}</Badge>
         <Badge variant="secondary">{job.category?.name ?? "Waste"}</Badge>
       </div>
       <div className="flex-1 space-y-2 text-sm">
@@ -367,8 +368,8 @@ function ActiveTrip({
             )}
             {job.status === "IN_PROGRESS" && (
               <Button className="min-h-12 w-full text-base" onClick={onComplete} disabled={busy}>
-                <CheckCircle2 className="mr-2 h-4 w-4" />
-                Complete pickup
+                <Camera className="mr-2 h-4 w-4" />
+                Mark as collected
               </Button>
             )}
           </div>
@@ -423,47 +424,131 @@ function SharingIndicator({ sharing }: { sharing: SharingState }) {
   );
 }
 
-function CompleteDialog({ job, onClose, onDone }: { job: CollectorJob | null; onClose: () => void; onDone: () => void }) {
+function CollectedDialog({ job, onClose, onDone }: { job: CollectorJob | null; onClose: () => void; onDone: () => void }) {
   return (
     <Dialog open={job != null} onOpenChange={(open) => !open && onClose()}>
       <DialogContent className="sm:max-w-md">
-        {job && <CompleteForm key={job.id} job={job} onCancel={onClose} onDone={onDone} />}
+        {job && <CollectedForm key={job.id} job={job} onCancel={onClose} onDone={onDone} />}
       </DialogContent>
     </Dialog>
   );
 }
 
-function CompleteForm({ job, onCancel, onDone }: { job: CollectorJob; onCancel: () => void; onDone: () => void }) {
+const MAX_PHOTOS = 3;
+
+interface Shot {
+  file: File;
+  preview: string;
+}
+
+function CollectedForm({ job, onCancel, onDone }: { job: CollectorJob; onCancel: () => void; onDone: () => void }) {
   const [weight, setWeight] = useState(job.weight != null ? String(job.weight) : "");
   const [notes, setNotes] = useState("");
+  const [shots, setShots] = useState<Shot[]>([]);
   const [error, setError] = useState<string | null>(null);
+  const [stage, setStage] = useState<"idle" | "uploading" | "saving">("idle");
 
-  const complete = useMutation({
-    mutationFn: () => collectorApi.completeCollection(job.id, { actualWeight: Number(weight), notes: notes.trim() || undefined }),
-    onSuccess: () => {
-      toast.success("Pickup completed. The resident's invoice has been created.");
-      onDone();
-    },
-    onError: (e) => toast.error(errorMessage(e, "Couldn't complete the pickup.")),
-  });
+  const previews = useRef<string[]>([]);
 
-  const submit = (e: React.FormEvent) => {
+  useEffect(() => {
+    const list = previews.current;
+    return () => list.forEach((url) => URL.revokeObjectURL(url));
+  }, []);
+
+  const addFiles = (list: FileList | null) => {
+    if (!list) return;
+    const room = MAX_PHOTOS - shots.length;
+    const picked = Array.from(list)
+      .filter((f) => f.type.startsWith("image/"))
+      .slice(0, room)
+      .map((file) => ({ file, preview: URL.createObjectURL(file) }));
+    if (picked.length) {
+      previews.current.push(...picked.map((p) => p.preview));
+      setShots((s) => [...s, ...picked]);
+      setError(null);
+    }
+  };
+
+  const remove = (i: number) => {
+    const shot = shots[i];
+    if (shot) URL.revokeObjectURL(shot.preview);
+    setShots((s) => s.filter((_, idx) => idx !== i));
+  };
+
+  const submit = async (e: React.FormEvent) => {
     e.preventDefault();
     const value = Number(weight);
+    if (shots.length === 0) {
+      setError("Add at least one photo of the collected waste.");
+      return;
+    }
     if (!weight || Number.isNaN(value) || value <= 0) {
       setError("Enter the weight you collected, in kg.");
       return;
     }
     setError(null);
-    complete.mutate();
+    try {
+      setStage("uploading");
+      const sig = (await uploadApi.getProofSignature()).data;
+      const photoUrls = await Promise.all(shots.map((s) => uploadApi.uploadProofPhoto(s.file, sig)));
+      setStage("saving");
+      await collectorApi.markCollected(job.id, { actualWeight: value, notes: notes.trim() || undefined, photoUrls });
+      toast.success("Marked as collected. An admin will verify the proof.");
+      onDone();
+    } catch (err) {
+      setStage("idle");
+      toast.error(errorMessage(err, "Couldn't submit the proof. Check your connection and try again."));
+    }
   };
+
+  const busy = stage !== "idle";
 
   return (
     <form onSubmit={submit} className="space-y-5">
       <DialogHeader>
-        <DialogTitle>Complete pickup</DialogTitle>
-        <DialogDescription>Weigh what you collected. The resident&apos;s invoice is based on this weight.</DialogDescription>
+        <DialogTitle>Mark as collected</DialogTitle>
+        <DialogDescription>Add photo proof and the actual weight. An admin verifies it before the resident is invoiced.</DialogDescription>
       </DialogHeader>
+
+      <div className="space-y-2">
+        <Label>Proof photos ({shots.length}/{MAX_PHOTOS})</Label>
+        <div className="grid grid-cols-3 gap-2">
+          {shots.map((s, i) => (
+            <div key={s.preview} className="relative aspect-square overflow-hidden rounded-lg border">
+              <Image src={s.preview} alt={`Proof photo ${i + 1}`} fill unoptimized className="object-cover" />
+              {!busy && (
+                <button
+                  type="button"
+                  onClick={() => remove(i)}
+                  aria-label={`Remove photo ${i + 1}`}
+                  className="absolute right-1 top-1 flex h-7 w-7 items-center justify-center rounded-full bg-black/60 text-white"
+                >
+                  <X className="h-4 w-4" />
+                </button>
+              )}
+            </div>
+          ))}
+          {shots.length < MAX_PHOTOS && (
+            <label className="flex aspect-square cursor-pointer flex-col items-center justify-center gap-1 rounded-lg border-2 border-dashed text-xs font-medium text-muted-foreground hover:border-primary hover:text-primary has-[:focus-visible]:ring-2 has-[:focus-visible]:ring-ring">
+              <ImagePlus className="h-6 w-6" />
+              Add photo
+              <input
+                type="file"
+                accept="image/*"
+                capture="environment"
+                multiple
+                disabled={busy}
+                className="sr-only"
+                onChange={(e) => {
+                  addFiles(e.target.files);
+                  e.target.value = "";
+                }}
+              />
+            </label>
+          )}
+        </div>
+      </div>
+
       <div className="space-y-2">
         <Label htmlFor="actual-weight">Actual weight (kg)</Label>
         <Input
@@ -474,22 +559,33 @@ function CompleteForm({ job, onCancel, onDone }: { job: CollectorJob; onCancel: 
           step="0.1"
           value={weight}
           onChange={(e) => setWeight(e.target.value)}
-          aria-invalid={!!error}
-          autoFocus
+          disabled={busy}
         />
-        {error && <p className="text-sm text-destructive">{error}</p>}
       </div>
       <div className="space-y-2">
-        <Label htmlFor="complete-notes">Notes (optional)</Label>
-        <Textarea id="complete-notes" value={notes} onChange={(e) => setNotes(e.target.value)} placeholder="Anything the office should know" />
+        <Label htmlFor="collected-notes">Notes (optional)</Label>
+        <Textarea
+          id="collected-notes"
+          value={notes}
+          onChange={(e) => setNotes(e.target.value)}
+          placeholder="Anything the office should know"
+          maxLength={500}
+          disabled={busy}
+        />
       </div>
+      {error && (
+        <p role="alert" className="text-sm text-destructive">
+          {error}
+        </p>
+      )}
+
       <DialogFooter>
-        <Button type="button" variant="outline" onClick={onCancel} disabled={complete.isPending}>
+        <Button type="button" variant="outline" onClick={onCancel} disabled={busy}>
           Cancel
         </Button>
-        <Button type="submit" disabled={complete.isPending}>
-          {complete.isPending && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
-          Complete pickup
+        <Button type="submit" disabled={busy}>
+          {busy && <Loader2 className="mr-2 h-4 w-4 animate-spin" />}
+          {stage === "uploading" ? "Uploading photos…" : stage === "saving" ? "Submitting…" : "Submit proof"}
         </Button>
       </DialogFooter>
     </form>

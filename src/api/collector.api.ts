@@ -41,9 +41,10 @@ export interface LocationFix {
   accuracy?: number;
 }
 
-export interface CompletePayload {
+export interface CollectedPayload {
   actualWeight: number;
   notes?: string;
+  photoUrls: string[];
 }
 
 export const collectorApi = {
@@ -71,7 +72,7 @@ export const collectorApi = {
     return apiClient.patch(`/collectors/requests/${id}/start`);
   },
 
-  completeCollection: async (id: string, payload: CompletePayload) => {
-    return apiClient.post(`/collectors/requests/${id}/complete`, payload);
+  markCollected: async (id: string, payload: CollectedPayload) => {
+    return apiClient.post(`/collectors/requests/${id}/collected`, payload);
   },
 };

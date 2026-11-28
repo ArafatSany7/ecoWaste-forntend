@@ -55,7 +55,7 @@ export default function DashboardOverviewPage() {
 
   const { data: requestsData, isLoading: reqLoading } = useQuery({
     queryKey: ["dashboard-requests"],
-    queryFn: () =>
+    queryFn: (): Promise<unknown> =>
       role === "COLLECTOR" ? collectorApi.getMyJobs() : wasteRequestApi.getMyRequests(),
     enabled: role === "CITIZEN" || role === "COLLECTOR",
   });

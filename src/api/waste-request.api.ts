@@ -1,4 +1,29 @@
 import { apiClient } from "./client";
+import type { JobStatus } from "./collector.api";
+
+export interface TrackingLocation {
+  latitude: number;
+  longitude: number;
+  heading: number | null;
+  speed: number | null;
+  accuracy: number | null;
+  updatedAt: string;
+  stale: boolean;
+}
+
+export interface TrackingData {
+  requestId: string;
+  status: JobStatus;
+  address: string;
+  rejectionReason: string | null;
+  destination: { latitude: number; longitude: number } | null;
+  tripStartedAt: string | null;
+  schedule: { scheduledDate: string; timeWindow: string } | null;
+  isLive: boolean;
+  collector: { firstName: string; location: TrackingLocation | null } | null;
+  eta: { distanceMeters: number; minutes: number; method: string } | null;
+  pollAfterSeconds: number;
+}
 
 export interface WasteRequestPayload {
   categoryId: string;
@@ -31,8 +56,8 @@ export const wasteRequestApi = {
   getById: async (id: string) => {
     return apiClient.get(`/waste-requests/${id}`);
   },
-  
-  updateStatus: async (id: string, status: string) => {
-    return apiClient.patch(`/waste-requests/${id}/status`, { status });
-  }
+
+  getTracking: async (id: string): Promise<{ data: TrackingData }> => {
+    return apiClient.get(`/waste-requests/${id}/tracking`);
+  },
 };
