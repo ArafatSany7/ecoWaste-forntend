@@ -16,35 +16,56 @@ interface TripMapProps {
 
 export default function TripMap({ destination, vehicle, vehicleLabel, className }: TripMapProps) {
   const mapRef = useRef<MapRef>(null);
+  const latest = useRef({ destination, vehicle });
   const [loaded, setLoaded] = useState(false);
   const [userMoved, setUserMoved] = useState(false);
 
-  const frame = useCallback(
-    (animate: boolean) => {
-      const map = mapRef.current;
-      if (!map) return;
-      const points = [destination, vehicle].filter((p): p is LatLng & { heading?: number | null } => p != null);
-      if (points.length === 0) return;
-      if (points.length === 1) {
-        map.easeTo({ center: [points[0].longitude, points[0].latitude], zoom: PIN_ZOOM, duration: animate ? 800 : 0 });
-        return;
-      }
-      const lngs = points.map((p) => p.longitude);
-      const lats = points.map((p) => p.latitude);
-      map.fitBounds(
-        [
-          [Math.min(...lngs), Math.min(...lats)],
-          [Math.max(...lngs), Math.max(...lats)],
-        ],
-        { padding: 64, maxZoom: 16.5, duration: animate ? 800 : 0 },
-      );
-    },
-    [destination, vehicle],
-  );
+  useEffect(() => {
+    latest.current = { destination, vehicle };
+  });
+
+  const frame = useCallback((animate: boolean) => {
+    const map = mapRef.current;
+    if (!map) return;
+    const { destination: d, vehicle: v } = latest.current;
+    const points = [d, v].filter((p): p is LatLng & { heading?: number | null } => p != null);
+    if (points.length === 0) return;
+    if (points.length === 1) {
+      map.easeTo({ center: [points[0].longitude, points[0].latitude], zoom: PIN_ZOOM, duration: animate ? 800 : 0 });
+      return;
+    }
+    const lngs = points.map((p) => p.longitude);
+    const lats = points.map((p) => p.latitude);
+    map.fitBounds(
+      [
+        [Math.min(...lngs), Math.min(...lats)],
+        [Math.max(...lngs), Math.max(...lats)],
+      ],
+      { padding: 72, maxZoom: 16.5, duration: animate ? 800 : 0 },
+    );
+  }, []);
+
+  const hasVehicle = vehicle != null;
+  const destLat = destination?.latitude;
+  const destLng = destination?.longitude;
 
   useEffect(() => {
     if (loaded && !userMoved) frame(true);
-  }, [loaded, userMoved, frame]);
+  }, [loaded, userMoved, hasVehicle, destLat, destLng, frame]);
+
+  useEffect(() => {
+    const map = mapRef.current;
+    if (!loaded || userMoved || !vehicle || !map || map.isMoving()) return;
+    const b = map.getBounds();
+    const padLng = (b.getEast() - b.getWest()) * 0.12;
+    const padLat = (b.getNorth() - b.getSouth()) * 0.12;
+    const inside =
+      vehicle.longitude > b.getWest() + padLng &&
+      vehicle.longitude < b.getEast() - padLng &&
+      vehicle.latitude > b.getSouth() + padLat &&
+      vehicle.latitude < b.getNorth() - padLat;
+    if (!inside) frame(true);
+  }, [loaded, userMoved, vehicle, frame]);
 
   const start = destination ?? vehicle ?? DEFAULT_CENTER;
 

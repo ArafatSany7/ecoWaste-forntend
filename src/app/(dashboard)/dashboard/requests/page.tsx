@@ -5,9 +5,25 @@ import { useQuery } from "@tanstack/react-query";
 import { wasteRequestApi } from "@/api/waste-request.api";
 import Link from "next/link";
 import { buttonVariants } from "@/components/ui/button";
-import { Plus, Clock, MapPin, Truck } from "lucide-react";
+import { Plus, Clock, MapPin, Truck, Radio, ChevronRight } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
+
+const STATUS_LABEL: Record<string, string> = {
+  PENDING: "Awaiting approval",
+  APPROVED: "Approved",
+  REJECTED: "Rejected",
+  CANCELLED: "Cancelled",
+  ASSIGNED: "Collector assigned",
+  SCHEDULED: "Scheduled",
+  EN_ROUTE: "On the way",
+  COLLECTOR_ARRIVED: "Collector arrived",
+  IN_PROGRESS: "Collecting",
+  COMPLETED: "Completed",
+  COLLECTED: "Awaiting verification",
+};
+
+const LIVE = ["EN_ROUTE", "COLLECTOR_ARRIVED", "IN_PROGRESS"];
 
 export default function RequestsPage() {
   const { data, isLoading, isError } = useQuery({
@@ -60,8 +76,8 @@ export default function RequestsPage() {
           {requests.map((req: Record<string, unknown>) => (
             <div key={String(req.id || req._id)} className="border rounded-xl p-5 bg-card hover:shadow-md transition-shadow flex flex-col h-full">
               <div className="flex justify-between items-start mb-3">
-                <Badge variant={req.status === 'PENDING' ? 'outline' : 'default'} className="mb-2">
-                  {String(req.status || "PENDING")}
+                <Badge variant={req.status === 'PENDING' ? 'outline' : req.status === 'REJECTED' || req.status === 'CANCELLED' ? 'destructive' : 'default'} className="mb-2">
+                  {STATUS_LABEL[String(req.status)] ?? String(req.status || "PENDING")}
                 </Badge>
                 <Badge variant="secondary" className="text-xs">
                   {String((req.category as { name?: string } | undefined)?.name || req.wasteType || "Unknown")}
@@ -82,6 +98,24 @@ export default function RequestsPage() {
                   <span>{req.createdAt ? new Date(String(req.createdAt)).toLocaleDateString() : 'N/A'}</span>
                 </div>
               </div>
+
+              {LIVE.includes(String(req.status)) ? (
+                <Link
+                  href={`/dashboard/requests/${String(req.id)}/track`}
+                  className={buttonVariants({ className: "mt-4 min-h-11 w-full" })}
+                >
+                  <Radio className="mr-2 h-4 w-4 motion-safe:animate-pulse" />
+                  Track live
+                </Link>
+              ) : (
+                <Link
+                  href={`/dashboard/requests/${String(req.id)}/track`}
+                  className={buttonVariants({ variant: "outline", className: "mt-4 min-h-11 w-full" })}
+                >
+                  View progress
+                  <ChevronRight className="ml-2 h-4 w-4" />
+                </Link>
+              )}
             </div>
           ))}
         </div>
