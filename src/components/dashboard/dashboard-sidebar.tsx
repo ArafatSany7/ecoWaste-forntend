@@ -12,7 +12,7 @@ import {
   SidebarMenuItem,
   SidebarRail,
 } from "@/components/ui/sidebar";
-import { LayoutDashboard, Truck, Settings, CreditCard, MapPin, Tags, List, MessageSquare, Leaf } from "lucide-react";
+import { LayoutDashboard, Truck, Settings, CreditCard, MapPin, Tags, List, MessageSquare, Leaf, Radar } from "lucide-react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
@@ -47,6 +47,7 @@ const sidebarRoutes = {
       items: [
         { title: "Overview", url: "/dashboard", icon: <LayoutDashboard className={icon} /> },
         { title: "Manage Requests", url: "/dashboard/admin/requests", icon: <Truck className={icon} /> },
+        { title: "Live Fleet", url: "/dashboard/admin/fleet", icon: <Radar className={icon} /> },
         { title: "Manage Zones", url: "/dashboard/admin/zones", icon: <MapPin className={icon} /> },
         { title: "Manage Categories", url: "/dashboard/admin/categories", icon: <Tags className={icon} /> },
         { title: "Audit Logs", url: "/dashboard/admin/audit-logs", icon: <List className={icon} /> },
