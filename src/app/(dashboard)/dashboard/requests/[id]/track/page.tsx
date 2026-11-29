@@ -1,6 +1,6 @@
 "use client";
 
-import { use, useEffect, useState } from "react";
+import { use } from "react";
 import dynamic from "next/dynamic";
 import Link from "next/link";
 import { useQuery } from "@tanstack/react-query";
@@ -12,6 +12,7 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { wasteRequestApi, type TrackingData } from "@/api/waste-request.api";
 import type { JobStatus } from "@/api/collector.api";
 import { useGlidingPosition } from "@/hooks/use-gliding-position";
+import { useNow } from "@/hooks/use-now";
 
 const TripMap = dynamic(() => import("@/components/map/TripMap"), {
   ssr: false,
@@ -70,15 +71,6 @@ function headline(t: TrackingData) {
     default:
       return { title: "Tracking your pickup", body: "" };
   }
-}
-
-function useNow(intervalMs: number) {
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const id = window.setInterval(() => setNow(Date.now()), intervalMs);
-    return () => window.clearInterval(id);
-  }, [intervalMs]);
-  return now;
 }
 
 export default function TrackRequestPage({ params }: { params: Promise<{ id: string }> }) {
