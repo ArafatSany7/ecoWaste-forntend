@@ -9,6 +9,7 @@ export interface ProofSignature {
 }
 
 const MAX_EDGE = 1600;
+const AVATAR_EDGE = 512;
 
 async function shrink(file: File): Promise<Blob> {
   if (!file.type.startsWith("image/") || file.type === "image/gif") return file;
@@ -27,23 +28,51 @@ async function shrink(file: File): Promise<Blob> {
   }
 }
 
+async function squareCrop(file: File): Promise<Blob> {
+  const bitmap = await createImageBitmap(file);
+  const side = Math.min(bitmap.width, bitmap.height);
+  const edge = Math.min(AVATAR_EDGE, side);
+  const canvas = document.createElement("canvas");
+  canvas.width = edge;
+  canvas.height = edge;
+  canvas
+    .getContext("2d")
+    ?.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, edge, edge);
+  bitmap.close();
+  const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
+  if (!blob) throw new Error("Couldn't read that image. Try a JPG or PNG.");
+  return blob;
+}
+
+async function sendToCloudinary(blob: Blob, name: string, sig: ProofSignature): Promise<string> {
+  const body = new FormData();
+  body.append("file", blob, name);
+  body.append("api_key", sig.apiKey);
+  body.append("timestamp", String(sig.timestamp));
+  body.append("signature", sig.signature);
+  body.append("folder", sig.folder);
+  const res = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, { method: "POST", body });
+  const json = (await res.json().catch(() => null)) as { secure_url?: string; error?: { message?: string } } | null;
+  if (!res.ok || !json?.secure_url) {
+    throw new Error(json?.error?.message || "Photo upload failed");
+  }
+  return json.secure_url;
+}
+
 export const uploadApi = {
   getProofSignature: async (): Promise<{ data: ProofSignature }> => {
     return apiClient.get("/uploads/proof-signature");
   },
 
   uploadProofPhoto: async (file: File, sig: ProofSignature): Promise<string> => {
-    const body = new FormData();
-    body.append("file", await shrink(file), file.name.replace(/\.\w+$/, "") + ".jpg");
-    body.append("api_key", sig.apiKey);
-    body.append("timestamp", String(sig.timestamp));
-    body.append("signature", sig.signature);
-    body.append("folder", sig.folder);
-    const res = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, { method: "POST", body });
-    const json = (await res.json().catch(() => null)) as { secure_url?: string; error?: { message?: string } } | null;
-    if (!res.ok || !json?.secure_url) {
-      throw new Error(json?.error?.message || "Photo upload failed");
-    }
-    return json.secure_url;
+    return sendToCloudinary(await shrink(file), file.name.replace(/\.\w+$/, "") + ".jpg", sig);
+  },
+
+  getAvatarSignature: async (): Promise<{ data: ProofSignature }> => {
+    return apiClient.get("/uploads/avatar-signature");
+  },
+
+  uploadAvatar: async (file: File, sig: ProofSignature): Promise<string> => {
+    return sendToCloudinary(await squareCrop(file), "avatar.jpg", sig);
   },
 };

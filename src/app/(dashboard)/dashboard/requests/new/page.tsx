@@ -5,7 +5,7 @@ import dynamic from "next/dynamic";
 import { useRouter } from "next/navigation";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { toast } from "sonner";
-import { ArrowLeft, ArrowRight, CheckCircle, Loader2, MapPin } from "lucide-react";
+import { ArrowLeft, ArrowRight, CheckCircle, CircleAlert, Loader2, MapPin } from "lucide-react";
 import { PageHeader } from "@/components/dashboard/page-header";
 import { RoleGuard } from "@/components/auth/role-guard";
 import { Button } from "@/components/ui/button";
@@ -17,7 +17,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@
 import { wasteRequestApi } from "@/api/waste-request.api";
 import { wasteCategoryApi } from "@/api/waste-category.api";
 import { zoneApi } from "@/api/zone.api";
-import { formatLatLng, type LatLng } from "@/components/map/map-config";
+import { distanceKm, formatLatLng, type LatLng } from "@/components/map/map-config";
 
 const LocationPicker = dynamic(() => import("@/components/map/LocationPicker"), {
   ssr: false,
@@ -29,7 +29,13 @@ interface Option {
   name: string;
   city?: string;
   type?: string;
+  latitude?: number | null;
+  longitude?: number | null;
 }
+
+const NEARBY_KM = 10;
+
+type ZoneHint = { kind: "found"; name: string; km: number } | { kind: "none" } | null;
 
 const STEPS = ["Details", "Location", "Review"] as const;
 
@@ -46,6 +52,7 @@ export default function NewPickupRequestPage() {
   const [location, setLocation] = useState<LatLng | null>(null);
   const [address, setAddress] = useState("");
   const [zoneId, setZoneId] = useState("");
+  const [zoneHint, setZoneHint] = useState<ZoneHint>(null);
 
   const categoriesQuery = useQuery({
     queryKey: ["waste-categories"],
@@ -62,6 +69,22 @@ export default function NewPickupRequestPage() {
   const zones = zonesQuery.data ?? [];
   const category = categories.find((c) => c.id === categoryId);
   const zone = zones.find((z) => z.id === zoneId);
+
+  const pickNearestZone = (p: LatLng) => {
+    const nearest = zones
+      .filter((z): z is Option & { latitude: number; longitude: number } => z.latitude != null && z.longitude != null)
+      .map((z) => ({ z, km: distanceKm(p, { latitude: z.latitude, longitude: z.longitude }) }))
+      .filter((x) => x.km <= NEARBY_KM)
+      .sort((a, b) => a.km - b.km)[0];
+    if (nearest) {
+      setZoneId(nearest.z.id);
+      setErrors((e) => ({ ...e, zoneId: undefined }));
+      setZoneHint({ kind: "found", name: nearest.z.name, km: nearest.km });
+    } else {
+      setZoneId("");
+      setZoneHint({ kind: "none" });
+    }
+  };
 
   const createMutation = useMutation({
     mutationFn: wasteRequestApi.create,
@@ -198,6 +221,7 @@ export default function NewPickupRequestPage() {
                       setLocation(p);
                       setErrors((e) => ({ ...e, location: undefined }));
                     }}
+                    onLocate={pickNearestZone}
                   />
                   {errors.location && <p className="text-sm text-destructive">{errors.location}</p>}
                 </div>
@@ -220,7 +244,10 @@ export default function NewPickupRequestPage() {
                   ) : (
                     <Select
                       value={zoneId || null}
-                      onValueChange={(v) => setZoneId(v ? String(v) : "")}
+                      onValueChange={(v) => {
+                        setZoneId(v ? String(v) : "");
+                        setZoneHint(null);
+                      }}
                       items={zones.map((z) => ({ value: z.id, label: z.city ? `${z.name}, ${z.city}` : z.name }))}
                     >
                       <SelectTrigger id="zone" className="w-full" aria-invalid={!!errors.zoneId}>
@@ -234,6 +261,18 @@ export default function NewPickupRequestPage() {
                         ))}
                       </SelectContent>
                     </Select>
+                  )}
+                  {zoneHint?.kind === "found" && (
+                    <p className="flex items-center gap-1.5 text-sm text-primary" role="status">
+                      <MapPin className="h-4 w-4 shrink-0" />
+                      Nearest zone picked for you · {zoneHint.name}, {zoneHint.km < 1 ? "under 1 km" : `${zoneHint.km.toFixed(1)} km`} away
+                    </p>
+                  )}
+                  {zoneHint?.kind === "none" && (
+                    <p className="flex items-start gap-1.5 text-sm text-amber-700" role="status">
+                      <CircleAlert className="mt-0.5 h-4 w-4 shrink-0" />
+                      No service zone found within {NEARBY_KM} km of you. We may not cover your area yet. You can still pick a zone yourself.
+                    </p>
                   )}
                   {zonesQuery.isError && <p className="text-sm text-destructive">Couldn&apos;t load zones. Refresh to try again.</p>}
                   {errors.zoneId && <p className="text-sm text-destructive">{errors.zoneId}</p>}

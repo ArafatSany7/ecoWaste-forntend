@@ -11,6 +11,7 @@ import { PickupPin } from "./markers";
 interface LocationPickerProps {
   value: LatLng | null;
   onChange: (value: LatLng) => void;
+  onLocate?: (value: LatLng) => void;
   className?: string;
 }
 
@@ -22,7 +23,7 @@ const GEO_ERRORS: Record<number, string> = {
   3: "Finding your location took too long. Try again, or tap the map.",
 };
 
-export default function LocationPicker({ value, onChange, className }: LocationPickerProps) {
+export default function LocationPicker({ value, onChange, onLocate, className }: LocationPickerProps) {
   const mapRef = useRef<MapRef>(null);
   const [geo, setGeo] = useState<GeoState>({ kind: "idle" });
 
@@ -40,6 +41,7 @@ export default function LocationPicker({ value, onChange, className }: LocationP
       (pos) => {
         const p = { latitude: pos.coords.latitude, longitude: pos.coords.longitude };
         onChange(p);
+        onLocate?.(p);
         flyTo(p);
         setGeo({ kind: "idle" });
       },

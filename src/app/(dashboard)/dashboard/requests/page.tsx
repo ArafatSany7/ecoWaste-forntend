@@ -75,13 +75,18 @@ export default function RequestsPage() {
         <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
           {requests.map((req: Record<string, unknown>) => (
             <div key={String(req.id || req._id)} className="border rounded-xl p-5 bg-card hover:shadow-md transition-shadow flex flex-col h-full">
-              <div className="flex justify-between items-start mb-3">
-                <Badge variant={req.status === 'PENDING' ? 'outline' : req.status === 'REJECTED' || req.status === 'CANCELLED' ? 'destructive' : 'default'} className="mb-2">
+              <div className="mb-3 flex min-w-0 items-start justify-between gap-2">
+                <Badge variant={req.status === 'PENDING' ? 'outline' : req.status === 'REJECTED' || req.status === 'CANCELLED' ? 'destructive' : 'default'} className="mb-2 shrink-0">
                   {STATUS_LABEL[String(req.status)] ?? String(req.status || "PENDING")}
                 </Badge>
-                <Badge variant="secondary" className="text-xs">
-                  {String((req.category as { name?: string } | undefined)?.name || req.wasteType || "Unknown")}
-                </Badge>
+                {(() => {
+                  const name = String((req.category as { name?: string } | undefined)?.name || req.wasteType || "Unknown");
+                  return (
+                    <Badge variant="secondary" className="min-w-0 max-w-[55%] shrink justify-start text-xs" title={name}>
+                      <span className="truncate">{name}</span>
+                    </Badge>
+                  );
+                })()}
               </div>
               <h3 className="font-semibold text-lg line-clamp-1">Request ID: {String(req.id || req._id).slice(0, 8)}</h3>
               <p className="text-muted-foreground text-sm mt-2 flex-1">

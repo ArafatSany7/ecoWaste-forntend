@@ -10,11 +10,10 @@ import { Skeleton } from "@/components/ui/skeleton";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { toast } from "sonner";
-import { MapPin, Plus, Trash2, Search, ChevronLeft, ChevronRight } from "lucide-react";
+import { MapPin, Pencil, Plus, Trash2, Search, ChevronLeft, ChevronRight } from "lucide-react";
 import { useSearchParams, useRouter, usePathname } from "next/navigation";
 import { useState, useEffect, Suspense } from "react";
-import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle, DialogTrigger } from "@/components/ui/dialog";
-import { Label } from "@/components/ui/label";
+import { ZoneDialog, type ZoneFormValues, type ZoneRow } from "./zone-dialog";
 
 function AdminZonesContent() {
   const queryClient = useQueryClient();
@@ -27,8 +26,8 @@ function AdminZonesContent() {
   const limit = 10;
 
   const [searchInput, setSearchInput] = useState(search);
-  const [isCreateOpen, setIsCreateOpen] = useState(false);
-  const [formData, setFormData] = useState({ name: "", city: "" });
+  const [dialog, setDialog] = useState<{ zone: ZoneRow | null } | null>(null);
+  const setIsCreateOpen = (open: boolean) => setDialog(open ? { zone: null } : null);
 
   useEffect(() => {
     setSearchInput(search);
@@ -39,16 +38,17 @@ function AdminZonesContent() {
     queryFn: () => zoneApi.getAll({ page, limit, search }),
   });
 
-  const createZoneMutation = useMutation({
-    mutationFn: (data: Record<string, unknown>) => zoneApi.create(data),
-    onSuccess: () => {
-      toast.success("Zone created successfully");
+  const saveZoneMutation = useMutation({
+    mutationFn: ({ id, values }: { id: string | null; values: ZoneFormValues }) =>
+      id ? zoneApi.update(id, { ...values }) : zoneApi.create({ ...values }),
+    onSuccess: (_res, { id }) => {
+      toast.success(id ? "Zone updated" : "Zone created");
       queryClient.invalidateQueries({ queryKey: ["admin-zones"] });
-      setIsCreateOpen(false);
-      setFormData({ name: "", city: "" });
+      queryClient.invalidateQueries({ queryKey: ["zones"] });
+      setDialog(null);
     },
-    onError: () => {
-      toast.error("Failed to create zone");
+    onError: (err: { message?: string }) => {
+      toast.error(err?.message || "Couldn't save the zone");
     }
   });
 
@@ -62,11 +62,6 @@ function AdminZonesContent() {
       toast.error("Failed to delete zone");
     }
   });
-
-  const handleCreate = (e: React.FormEvent) => {
-    e.preventDefault();
-    createZoneMutation.mutate(formData);
-  };
 
   const handleDelete = (id: string) => {
     if (confirm("Are you sure you want to delete this zone?")) {
@@ -102,47 +97,17 @@ function AdminZonesContent() {
         <div className="flex flex-col sm:flex-row justify-between items-start sm:items-center gap-4">
           <PageHeader title="Manage Zones" description="Manage city zones for waste collection assignment." />
 
-          <Dialog open={isCreateOpen} onOpenChange={setIsCreateOpen}>
-            <DialogTrigger render={<Button />}>
-              <Plus className="mr-2 h-4 w-4" />
-              Add Zone
-            </DialogTrigger>
-            <DialogContent>
-              <DialogHeader>
-                <DialogTitle>Create Zone</DialogTitle>
-                <DialogDescription>
-                  Add a new operational zone for collections.
-                </DialogDescription>
-              </DialogHeader>
-              <form onSubmit={handleCreate} className="space-y-4">
-                <div className="space-y-2">
-                  <Label htmlFor="name">Zone Name</Label>
-                  <Input
-                    id="name"
-                    placeholder="e.g. Uttara Zone 1"
-                    value={formData.name}
-                    onChange={(e) => setFormData(prev => ({ ...prev, name: e.target.value }))}
-                    required
-                  />
-                </div>
-                <div className="space-y-2">
-                  <Label htmlFor="city">City</Label>
-                  <Input
-                    id="city"
-                    placeholder="e.g. Dhaka"
-                    value={formData.city}
-                    onChange={(e) => setFormData(prev => ({ ...prev, city: e.target.value }))}
-                    required
-                  />
-                </div>
-                <DialogFooter>
-                  <Button type="submit" disabled={createZoneMutation.isPending}>
-                    {createZoneMutation.isPending ? "Creating..." : "Create Zone"}
-                  </Button>
-                </DialogFooter>
-              </form>
-            </DialogContent>
-          </Dialog>
+          <Button onClick={() => setIsCreateOpen(true)}>
+            <Plus className="mr-2 h-4 w-4" />
+            Add Zone
+          </Button>
+          <ZoneDialog
+            open={dialog != null}
+            zone={dialog?.zone ?? null}
+            saving={saveZoneMutation.isPending}
+            onOpenChange={(open) => !open && setDialog(null)}
+            onSubmit={(values) => saveZoneMutation.mutate({ id: dialog?.zone?.id ?? null, values })}
+          />
 
         </div>
 
@@ -194,6 +159,7 @@ function AdminZonesContent() {
                   <TableRow>
                     <TableHead>Zone Name</TableHead>
                     <TableHead>City/Area</TableHead>
+                    <TableHead>Map centre</TableHead>
                     <TableHead>Status</TableHead>
                     <TableHead className="text-right">Actions</TableHead>
                   </TableRow>
@@ -204,9 +170,36 @@ function AdminZonesContent() {
                       <TableCell className="font-medium">{String(zone.name)}</TableCell>
                       <TableCell>{String(zone.city || zone.area || "N/A")}</TableCell>
                       <TableCell>
+                        {zone.latitude != null && zone.longitude != null ? (
+                          <span className="text-sm tabular-nums text-muted-foreground">
+                            {Number(zone.latitude).toFixed(4)}, {Number(zone.longitude).toFixed(4)}
+                          </span>
+                        ) : (
+                          <Badge variant="outline" className="border-amber-300 text-amber-700">Not set</Badge>
+                        )}
+                      </TableCell>
+                      <TableCell>
                         <Badge variant="outline">Active</Badge>
                       </TableCell>
                       <TableCell className="text-right">
+                        <Button
+                          variant="ghost"
+                          size="sm"
+                          onClick={() =>
+                            setDialog({
+                              zone: {
+                                id: String(zone.id),
+                                name: String(zone.name ?? ""),
+                                city: String(zone.city ?? ""),
+                                latitude: zone.latitude ?? null,
+                                longitude: zone.longitude ?? null,
+                              },
+                            })
+                          }
+                        >
+                          <Pencil className="h-4 w-4" />
+                          <span className="sr-only">Edit {String(zone.name)}</span>
+                        </Button>
                         <Button
                           variant="ghost"
                           size="sm"

@@ -8,6 +8,7 @@ import { ArrowUpRight } from "lucide-react";
 import { SidebarInset, SidebarProvider, SidebarTrigger } from "@/components/ui/sidebar";
 import { DashboardSidebar } from "./dashboard-sidebar";
 import { NotificationBell } from "./notification-bell";
+import { ProfileMenu } from "@/components/profile/profile-menu";
 import { useAuthStore } from "@/store/auth.store";
 import { EASE_OUT, ScrollProgress } from "@/components/motion/primitives";
 
@@ -28,8 +29,6 @@ export function DashboardShell({ children }: { children: ReactNode }) {
     root.classList.add("site");
     return () => root.classList.remove("site");
   }, []);
-
-  const initials = (user?.firstName || user?.name || "U").slice(0, 1).toUpperCase();
 
   return (
     <SidebarProvider>
@@ -52,9 +51,7 @@ export function DashboardShell({ children }: { children: ReactNode }) {
               Visit site <ArrowUpRight className="h-3 w-3" />
             </Link>
             <NotificationBell />
-            <span className="flex h-9 w-9 items-center justify-center rounded-full bg-[var(--site-accent)] text-sm font-semibold text-white">
-              {initials}
-            </span>
+            <ProfileMenu />
           </div>
         </header>
 
