@@ -60,9 +60,12 @@ export function RegisterForm() {
   return (
     <div className="w-full max-w-md p-8 space-y-6 bg-card border rounded-3xl shadow-soft dark:shadow-soft-dark mx-auto my-12">
       <div className="space-y-2 text-center">
-        <h1 className="text-3xl font-bold tracking-tight">Create an account</h1>
+        <h1 className="text-3xl font-bold tracking-tight">Create a resident account</h1>
         <p className="text-sm text-muted-foreground">
-          Enter your details below to create your account
+          Request pickups and track your collector live.
+        </p>
+        <p className="text-xs text-muted-foreground">
+          Collecting waste for EcoWaste? Your city admin creates collector accounts, so you don&apos;t need to sign up here.
         </p>
       </div>
       

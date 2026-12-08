@@ -1,12 +1,21 @@
 import { apiClient } from "./client";
 
+export interface NewCollectorPayload {
+  email: string;
+  password: string;
+  firstName: string;
+  lastName: string;
+  phone: string;
+  zoneId: string;
+}
+
 export const adminApi = {
   getAllUsers: async () => {
     return apiClient.get(`/users`); 
   },
   
-  updateUserRole: async (id: string, role: string) => {
-    return apiClient.patch(`/users/${id}/role`, { role });
+  createCollector: async (data: NewCollectorPayload) => {
+    return apiClient.post(`/admin/collectors`, data);
   },
 
   updateUserStatus: async (id: string, status: string) => {

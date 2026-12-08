@@ -1,54 +1,78 @@
 "use client";
 
 import { PageHeader } from "@/components/dashboard/page-header";
+import { useState } from "react";
 import { useQuery, useMutation, useQueryClient } from "@tanstack/react-query";
 import { adminApi } from "@/api/admin.api";
 import { RoleGuard } from "@/components/auth/role-guard";
-import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "@/components/ui/table";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "@/components/ui/table";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { Badge } from "@/components/ui/badge";
 import { Skeleton } from "@/components/ui/skeleton";
 import { toast } from "sonner";
-import { Users } from "lucide-react";
+import { UserPlus, Users } from "lucide-react";
+import { Button } from "@/components/ui/button";
+import { AddCollectorDialog } from "./add-collector-dialog";
+
+const ROLE_LABEL: Record<string, string> = {
+  CITIZEN: "Resident",
+  COLLECTOR: "Collector",
+  ADMIN: "Admin",
+};
 
 export default function AdminUsersPage() {
   const queryClient = useQueryClient();
+  const [addOpen, setAddOpen] = useState(false);
 
   const { data, isLoading, isError } = useQuery({
     queryKey: ["admin-users"],
     queryFn: () => adminApi.getAllUsers(),
   });
 
-  const updateRoleMutation = useMutation({
-    mutationFn: ({ id, role }: { id: string; role: string }) => 
-      adminApi.updateUserRole(id, role),
-    onSuccess: () => {
-      toast.success("User role updated successfully");
-      queryClient.invalidateQueries({ queryKey: ["admin-users"] });
-    },
-    onError: () => {
-      toast.error("Failed to update user role");
-    }
-  });
-
   const updateStatusMutation = useMutation({
-    mutationFn: ({ id, status }: { id: string; status: string }) => 
+    mutationFn: ({ id, status }: { id: string; status: string }) =>
       adminApi.updateUserStatus(id, status),
-    onSuccess: () => {
-      toast.success("User status updated successfully");
+    onSuccess: (_res, { status }) => {
+      toast.success(
+        status === "BLOCKED"
+          ? "User blocked. They can't sign in until unblocked."
+          : "User unblocked",
+      );
       queryClient.invalidateQueries({ queryKey: ["admin-users"] });
     },
-    onError: () => {
-      toast.error("Failed to update user status");
-    }
+    onError: (error: { message?: string }) => {
+      toast.error(error?.message || "Couldn't update the status. Try again.");
+    },
   });
 
-  const users = (data as any)?.data || [];
+  const users = (data as { data?: Record<string, unknown>[] } | undefined)?.data ?? [];
 
   return (
     <RoleGuard allowedRoles={["ADMIN"]}>
       <div className="space-y-6">
-        <PageHeader title="Manage Users" description="View all registered users, assign roles, and manage account statuses." />
+        <PageHeader
+          title="Manage Users"
+          description="Residents sign up themselves. Collectors are added here by an admin."
+          actions={
+            <Button type="button" onClick={() => setAddOpen(true)}>
+              <UserPlus className="mr-2 h-4 w-4" /> Add collector
+            </Button>
+          }
+        />
+        <AddCollectorDialog open={addOpen} onOpenChange={setAddOpen} />
 
         {isLoading ? (
           <div className="space-y-4">
@@ -85,48 +109,57 @@ export default function AdminUsersPage() {
               </TableHeader>
               <TableBody>
                 {users.map((user: Record<string, unknown>) => (
-                  <TableRow key={String(user.id || user._id)}>
+                  <TableRow key={String(user.id)}>
                     <TableCell className="font-medium">
-                      {String(user.firstName || "")} {String(user.lastName || "")}
-                      {!user.firstName && !user.lastName && String(user.name || "Unknown")}
+                      {String(user.firstName || "")}{" "}
+                      {String(user.lastName || "")}
+                      {!user.firstName &&
+                        !user.lastName &&
+                        String(user.name || "Unknown")}
                     </TableCell>
                     <TableCell>{String(user.email)}</TableCell>
-                    <TableCell>{user.phone ? String(user.phone) : "N/A"}</TableCell>
                     <TableCell>
-                      <Badge variant={user.status === 'BLOCKED' ? 'destructive' : 'default'}>
+                      {user.phone ? String(user.phone) : "N/A"}
+                    </TableCell>
+                    <TableCell>
+                      <Badge
+                        variant={
+                          user.status === "BLOCKED" ? "destructive" : "default"
+                        }
+                      >
                         {String(user.status || "ACTIVE")}
                       </Badge>
                     </TableCell>
                     <TableCell>
-                      <Select 
-                        defaultValue={String(user.role || "CITIZEN")} 
-                        onValueChange={(val) => updateRoleMutation.mutate({ id: String(user.id || user._id), role: val as string })}
-                        disabled={updateRoleMutation.isPending}
-                      >
-                        <SelectTrigger className="w-[120px]">
-                          <SelectValue placeholder="Role" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="CITIZEN">Citizen</SelectItem>
-                          <SelectItem value="COLLECTOR">Collector</SelectItem>
-                          <SelectItem value="ADMIN">Admin</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      <Badge variant="outline">
+                        {ROLE_LABEL[String(user.role)] ??
+                          String(user.role || "Resident")}
+                      </Badge>
                     </TableCell>
                     <TableCell className="text-right">
-                      <Select 
-                        defaultValue={String(user.status || "ACTIVE")} 
-                        onValueChange={(val) => updateStatusMutation.mutate({ id: String(user.id || user._id), status: val as string })}
-                        disabled={updateStatusMutation.isPending}
-                      >
-                        <SelectTrigger className="w-[120px] ml-auto">
-                          <SelectValue placeholder="Status" />
-                        </SelectTrigger>
-                        <SelectContent>
-                          <SelectItem value="ACTIVE">Active</SelectItem>
-                          <SelectItem value="BLOCKED">Blocked</SelectItem>
-                        </SelectContent>
-                      </Select>
+                      {user.role === "ADMIN" ? (
+                        <span className="text-sm text-muted-foreground">—</span>
+                      ) : (
+                        <Select
+                          value={String(user.status || "ACTIVE")}
+                          onValueChange={(val) =>
+                            val &&
+                            updateStatusMutation.mutate({
+                              id: String(user.id),
+                              status: String(val),
+                            })
+                          }
+                          disabled={updateStatusMutation.isPending}
+                        >
+                          <SelectTrigger className="w-[120px] ml-auto">
+                            <SelectValue placeholder="Status" />
+                          </SelectTrigger>
+                          <SelectContent>
+                            <SelectItem value="ACTIVE">Active</SelectItem>
+                            <SelectItem value="BLOCKED">Blocked</SelectItem>
+                          </SelectContent>
+                        </Select>
+                      )}
                     </TableCell>
                   </TableRow>
                 ))}

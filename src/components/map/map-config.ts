@@ -17,5 +17,5 @@ export function distanceKm(a: LatLng, b: LatLng) {
   return 2 * 6371 * Math.asin(Math.sqrt(h));
 }
 
-export const formatLatLng =({ latitude, longitude }: LatLng) =>
+export const formatLatLng = ({ latitude, longitude }: LatLng) =>
   `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;

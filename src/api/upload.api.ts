@@ -3,10 +3,15 @@ import { apiClient } from "./client";
 export interface ProofSignature {
   cloudName: string;
   apiKey: string;
-  folder: string;
+  folder?: string;
+  publicId?: string;
+  overwrite?: boolean;
+  invalidate?: boolean;
   timestamp: number;
   signature: string;
 }
+
+const UNREADABLE_IMAGE = "Couldn't read that image. Try a JPG or PNG.";
 
 const MAX_EDGE = 1600;
 const AVATAR_EDGE = 512;
@@ -29,7 +34,13 @@ async function shrink(file: File): Promise<Blob> {
 }
 
 async function squareCrop(file: File): Promise<Blob> {
-  const bitmap = await createImageBitmap(file);
+  let bitmap: ImageBitmap;
+  try {
+    bitmap = await createImageBitmap(file);
+  } catch {
+    // Formats the browser can't decode (e.g. HEIC in Chrome) land here.
+    throw new Error(UNREADABLE_IMAGE);
+  }
   const side = Math.min(bitmap.width, bitmap.height);
   const edge = Math.min(AVATAR_EDGE, side);
   const canvas = document.createElement("canvas");
@@ -40,7 +51,7 @@ async function squareCrop(file: File): Promise<Blob> {
     ?.drawImage(bitmap, (bitmap.width - side) / 2, (bitmap.height - side) / 2, side, side, 0, 0, edge, edge);
   bitmap.close();
   const blob = await new Promise<Blob | null>((resolve) => canvas.toBlob(resolve, "image/jpeg", 0.86));
-  if (!blob) throw new Error("Couldn't read that image. Try a JPG or PNG.");
+  if (!blob) throw new Error(UNREADABLE_IMAGE);
   return blob;
 }
 
@@ -50,7 +61,11 @@ async function sendToCloudinary(blob: Blob, name: string, sig: ProofSignature): 
   body.append("api_key", sig.apiKey);
   body.append("timestamp", String(sig.timestamp));
   body.append("signature", sig.signature);
-  body.append("folder", sig.folder);
+  // Send exactly the params the server signed.
+  if (sig.folder) body.append("folder", sig.folder);
+  if (sig.publicId) body.append("public_id", sig.publicId);
+  if (sig.overwrite !== undefined) body.append("overwrite", String(sig.overwrite));
+  if (sig.invalidate !== undefined) body.append("invalidate", String(sig.invalidate));
   const res = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, { method: "POST", body });
   const json = (await res.json().catch(() => null)) as { secure_url?: string; error?: { message?: string } } | null;
   if (!res.ok || !json?.secure_url) {

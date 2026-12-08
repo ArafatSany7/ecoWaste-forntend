@@ -59,8 +59,10 @@ export function ProfileForm() {
     defaultValues: { firstName: "", lastName: "", phone: "", defaultAddress: "" },
   });
 
+  // The cached profile also changes on photo upload/removal; keep any
+  // fields the user is still editing instead of overwriting them.
   useEffect(() => {
-    if (profile) reset(toValues(profile));
+    if (profile) reset(toValues(profile), { keepDirtyValues: true });
   }, [profile, reset]);
 
   const updateMutation = useMutation({
